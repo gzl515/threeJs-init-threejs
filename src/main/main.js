@@ -1,80 +1,162 @@
 import * as THREE from "three";
+import * as CANNON from "cannon-es";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls";
-import { RGBELoader } from "three/examples/jsm/loaders/RGBELoader";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader";
-import { Water } from "three/examples/jsm/objects/Water2";
 
-// 初始化场景
 const scene = new THREE.Scene();
 
-// 创建透视相机
 const camera = new THREE.PerspectiveCamera(
-    90,
+    75,
     window.innerWidth / window.innerHeight,
     0.1,
-    1000
+    300
 );
-camera.position.set(5, 5, 5);
-camera.aspect = window.innerWidth / window.innerHeight;
-camera.updateProjectionMatrix();
+camera.position.set(0, 0, 18);
 scene.add(camera);
 
-// 加入辅助轴
+const cubeArr = [];
+
+// 设置物体材质
+const cubeWorldMaterial = new CANNON.Material("cube");
+
+function createCube() {
+    // 创建立方体
+    const cubeGeometry = new THREE.BoxGeometry(1, 1, 1);
+    const cubeMaterial = new THREE.MeshStandardMaterial();
+    const cube = new THREE.Mesh(cubeGeometry, cubeMaterial);
+    cube.castShadow = true;  // 设置立方体投射阴影
+    scene.add(cube);
+
+    // 创建物理cube形状
+    const cubeShape = new CANNON.Box(new CANNON.Vec3(0.5, 0.5, 0.5));
+
+    // 创建物理世界的物体
+    const cubeBody = new CANNON.Body({
+        shape: cubeShape,
+        position: new CANNON.Vec3(0, 0, 0),
+        mass: 1,  // 质量
+        material: cubeWorldMaterial,  // 材质
+    });
+    cubeBody.applyLocalForce(
+        new CANNON.Vec3(300, 0, 0),  // 添加的力的大小和方向
+        new CANNON.Vec3(0, 0, 0),  // 施加的力所在的位置
+    );
+
+    // 将物体添加至物理世界
+    world.addBody(cubeBody);
+
+    // 添加监听碰撞事件
+    function HitEvent(e) {
+        // 获取碰撞的强度
+        // console.log("hit", e);
+        const impactStrength = e.contact.getImpactVelocityAlongNormal();  // 碰撞的强度
+        // console.log(impactStrength);
+        if (impactStrength > 2) {  // 碰撞强度大于2才播放声音
+            hitSound.currentTime = 0;  // 从头开始播放
+            hitSound.volume = impactStrength / 12;  // 根据碰撞强度设置音量
+            hitSound.play();
+        }
+    }
+    cubeBody.addEventListener("collide", HitEvent);
+    cubeArr.push({
+        mesh: cube,
+        body: cubeBody,
+    });
+}
+
+window.addEventListener("click", createCube);
+
+// 创建一个平面作为地面
+const floor = new THREE.Mesh(
+    new THREE.PlaneGeometry(20, 20),
+    new THREE.MeshStandardMaterial()
+);
+floor.position.set(0, -5, 0);
+floor.rotation.x = -Math.PI / 2;
+floor.receiveShadow = true;
+scene.add(floor);
+
+// 创建物理世界
+// const world = new CANNON.World({ gravity: 9.8 });
+const world = new CANNON.World();
+world.gravity.set(0, -9.8, 0);
+
+// 创建击打声音
+const hitSound = new Audio("assets/metalHit.mp3");
+
+// 物理世界创建地面
+const floorShape = new CANNON.Plane();
+const floorBody = new CANNON.Body();
+const floorMaterial = new CANNON.Material("floor");
+floorBody.material = floorMaterial;
+floorBody.mass = 0;  // 当质量为0的时候，可以使得物体保持不动
+floorBody.addShape(floorShape);
+floorBody.position.set(0, -5, 0);  // 设置地面位置
+floorBody.quaternion.setFromAxisAngle(new CANNON.Vec3(1, 0, 0), -Math.PI / 2);  // 旋转地面使其与三维场景的地面平行
+world.addBody(floorBody);
+
+// 设置2种材质碰撞的参数
+const defaultContactMaterial = new CANNON.ContactMaterial(
+    cubeWorldMaterial,
+    floorMaterial,
+    {
+        friction: 0.1,  // 值越大，摩擦力越大，物体越不容易滑动
+        restitution: 0.7,  // 值越大，弹性越大，物体反弹的越高
+    }
+);
+
+// 将材料的关联设置添加的物理世界
+world.addContactMaterial(defaultContactMaterial);
+
+// 设置世界碰撞的默认材料，如果材料没有设置，都用这个
+world.defaultContactMaterial = defaultContactMaterial;
+
+// 添加环境光和平行光
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+scene.add(ambientLight);
+const dirLight = new THREE.DirectionalLight(0xffffff, 0.5);
+dirLight.castShadow = true;
+scene.add(dirLight);
+
+// 初始化渲染器
+// 渲染器透明
+const renderer = new THREE.WebGLRenderer({ alpha: true });
+// 设置渲染的尺寸大小
+renderer.setSize(window.innerWidth, window.innerHeight);
+// 开启场景中的阴影贴图
+renderer.shadowMap.enabled = true;
+
+document.body.appendChild(renderer.domElement);
+
+// 创建轨道控制器
+const controls = new OrbitControls(camera, renderer.domElement);
+// 设置控制器阻尼，让控制器更有真实效果,必须在动画循环里调用.update()。
+controls.enableDamping = true;
+
+// 添加坐标轴辅助器
 const axesHelper = new THREE.AxesHelper(5);
 scene.add(axesHelper);
 
-// const water = new Water(new THREE.PlaneGeometry(1, 1, 1024, 1024), {
-//     color: "#ffffff",
-//     scale: 1,
-//     flowDirection: new THREE.Vector2(1, 1),
-//     textureHeight: 1024,
-//     textureWidth: 1024,
-// });
-// water.rotation.x = -Math.PI / 2;
-// scene.add(water);
+// 设置时钟
+const clock = new THREE.Clock();
 
-// 加载场景背景
-const rgbeLoader = new RGBELoader();
-rgbeLoader.loadAsync("/assets/050.hdr").then((texture) => {
-    texture.mapping = THREE.EquirectangularReflectionMapping;
-    scene.background = texture;
-    scene.environment = texture;
-});
+function render() {
+    let deltaTime = clock.getDelta();
+    // 更新物理引擎里世界的物体
+    world.step(1 / 120, deltaTime);
 
-// 加载浴缸
-const gltfLoader = new GLTFLoader();
-gltfLoader.load("/assets/model/yugang.glb", (gltf) => {
-    // console.log(gltf);
-    const yugang = gltf.scene.children[0];
-    yugang.material.side = THREE.DoubleSide;
-
-    const waterGeometry = gltf.scene.children[0].geometry;
-    const water = new Water(waterGeometry, {
-        color: "#ffffff",
-        scale: 1,
-        flowDirection: new THREE.Vector2(1, 1),
-        textureHeight: 1024,
-        textureWidth: 1024,
+    cubeArr.forEach((item) => {
+        item.mesh.position.copy(item.body.position);
+        // 设置渲染的物体跟随物理的物体旋转
+        item.mesh.quaternion.copy(item.body.quaternion);
     });
 
-    scene.add(water);
-    scene.add(yugang);
-});
+    renderer.render(scene, camera);
+    requestAnimationFrame(render);
+}
 
-const light = new THREE.AmbientLight(0xffffff);
-light.intensity = 10;
-scene.add(light);
+render();
 
-const directionalLight = new THREE.DirectionalLight(0xffffff, 0.5);
-scene.add(directionalLight);
-
-// 初始化渲染器
-const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.setSize(window.innerWidth, window.innerHeight);
-
-// 监听屏幕大小改变的变化，设置渲染的尺寸
+// 监听画面变化，更新渲染画面
 window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
@@ -82,15 +164,3 @@ window.addEventListener("resize", () => {
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(window.devicePixelRatio);
 });
-
-document.body.appendChild(renderer.domElement);
-
-const controls = new OrbitControls(camera, renderer.domElement);
-controls.enableDamping = true;
-
-function animate(t) {
-    requestAnimationFrame(animate);
-    controls.update();
-    renderer.render(scene, camera);
-}
-animate();
